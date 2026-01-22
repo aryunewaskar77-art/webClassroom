@@ -2,121 +2,114 @@
 class AuthService {
     constructor() {
         this.currentUser = null;
+        this.apiUrl = 'http://localhost:5001/api';
         this.init();
     }
 
-    init() {
-        // Initialize default school and users
-        const defaultSchool = {
-            id: 'abc-school',
-            name: 'abc school',
-            code: 'ABC'
-        };
-
-        // Initialize storage
-        if (!localStorage.getItem('schools')) {
-            localStorage.setItem('schools', JSON.stringify([defaultSchool]));
+    async init() {
+        // Load current session from localStorage (token based)
+        const token = localStorage.getItem('token');
+        const user = localStorage.getItem('user');
+        if (token && user) {
+            this.currentUser = JSON.parse(user);
         }
-
-        if (!localStorage.getItem('users')) {
-            const defaultUsers = [
-                {
-                    id: '1',
-                    email: 'principle@abc.com',
-                    password: 'abc321',
-                    role: 'Principal',
-                    schoolId: 'abc-school',
-                    name: 'Principal User'
-                },
-                {
-                    id: '2',
-                    email: 'teacher@abc.com',
-                    password: 'abc321',
-                    role: 'Teacher',
-                    schoolId: 'abc-school',
-                    name: 'Teacher User'
-                },
-                {
-                    id: '3',
-                    email: 'student@abc.com',
-                    password: 'abc321',
-                    role: 'Student',
-                    schoolId: 'abc-school',
-                    name: 'Student User'
-                }
-            ];
-            localStorage.setItem('users', JSON.stringify(defaultUsers));
-        }
-
-        // Load current session
-        const session = localStorage.getItem('currentSession');
-        if (session) {
-            this.currentUser = JSON.parse(session);
-        }
-    }
-
-    // School Management
-    getSchools() {
-        return JSON.parse(localStorage.getItem('schools') || '[]');
-    }
-
-    addSchool(name, code) {
-        const schools = this.getSchools();
-        const newSchool = {
-            id: code.toLowerCase().replace(/\s+/g, '-') + '-' + Date.now(),
-            name: name,
-            code: code.toUpperCase()
-        };
-        schools.push(newSchool);
-        localStorage.setItem('schools', JSON.stringify(schools));
-        return newSchool;
-    }
-
-    getSchoolById(schoolId) {
-        const schools = this.getSchools();
-        return schools.find(s => s.id === schoolId);
     }
 
     // User Registration
-    register(email, password, role, schoolId, name) {
-        const users = JSON.parse(localStorage.getItem('users') || '[]');
-        
-        // Check if user already exists
-        if (users.find(u => u.email === email && u.schoolId === schoolId)) {
-            throw new Error('User already exists with this email in this school');
+    async register(email, password, role, schoolId, name) {
+        // Map roles if necessary (Frontend uses capitalized, Backend uses lowercase)
+        const backendRole = role.toLowerCase() === 'principal' ? 'admin' : role.toLowerCase();
+
+        const response = await fetch(`${this.apiUrl}/auth/register`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ email, password, role: backendRole, name, schoolId })
+        });
+
+        const data = await response.json();
+        if (!data.success) {
+            throw new Error(data.message || 'Registration failed');
         }
 
-        const newUser = {
-            id: Date.now().toString(),
-            email: email,
-            password: password, // In production, hash this
-            role: role,
-            schoolId: schoolId,
-            name: name
-        };
-
-        users.push(newUser);
-        localStorage.setItem('users', JSON.stringify(users));
-        return newUser;
+        return data.user;
     }
 
     // User Login
-    login(email, password, schoolId) {
-        const users = JSON.parse(localStorage.getItem('users') || '[]');
-        const user = users.find(u => 
-            u.email === email && 
-            u.password === password && 
-            u.schoolId === schoolId
-        );
+    async login(email, password, schoolId) {
+        const response = await fetch(`${this.apiUrl}/auth/login`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ email, password })
+        });
 
-        if (!user) {
-            throw new Error('Invalid credentials or school');
+        const data = await response.json();
+        if (!data.success) {
+            throw new Error(data.message || 'Invalid credentials');
         }
 
-        this.currentUser = { ...user };
-        delete this.currentUser.password; // Don't store password in session
-        localStorage.setItem('currentSession', JSON.stringify(this.currentUser));
+        this.currentUser = data.user;
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('user', JSON.stringify(this.currentUser));
+        localStorage.setItem('currentSession', JSON.stringify(this.currentUser)); // Keep compatibility
+
         return this.currentUser;
+    }
+
+    // Admin create user profile
+    async adminCreateUser(userData) {
+        const token = localStorage.getItem('token');
+        const response = await fetch(`${this.apiUrl}/auth/users`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify(userData)
+        });
+
+        const data = await response.json();
+        if (!data.success) {
+            throw new Error(data.message || 'Failed to create user');
+        }
+        return data.data;
+    }
+
+    // Admin delete user profile
+    async adminDeleteUser(userId) {
+        const token = localStorage.getItem('token');
+        const response = await fetch(`${this.apiUrl}/auth/users/${userId}`, {
+            method: 'DELETE',
+            headers: {
+                'Authorization': `Bearer ${token}`
+            }
+        });
+
+        const data = await response.json();
+        if (!data.success) {
+            throw new Error(data.message || 'Failed to delete user');
+        }
+        return true;
+    }
+
+    // Admin get all users
+    async getAllUsers() {
+        const token = localStorage.getItem('token');
+        const response = await fetch(`${this.apiUrl}/auth/users`, {
+            method: 'GET',
+            headers: {
+                'Authorization': `Bearer ${token}`
+            }
+        });
+
+        const data = await response.json();
+        if (!data.success) {
+            throw new Error(data.message || 'Failed to fetch users');
+        }
+        return data.data;
     }
 
     // Get Current User
@@ -126,30 +119,63 @@ class AuthService {
 
     // Check if user is authenticated
     isAuthenticated() {
-        return this.currentUser !== null;
+        return !!localStorage.getItem('token');
     }
 
     // Get user role
     getUserRole() {
-        return this.currentUser ? this.currentUser.role : null;
+        if (!this.currentUser) return null;
+        const role = this.currentUser.role.toLowerCase();
+        if (role === 'admin') return 'Admin';
+        return role.charAt(0).toUpperCase() + role.slice(1);
     }
 
     // Check if user has permission
     hasPermission(requiredRole) {
         if (!this.currentUser) return false;
-        
+
         const roleHierarchy = {
-            'Student': 1,
-            'Teacher': 2,
-            'Principal': 3
+            'student': 1,
+            'teacher': 2,
+            'admin': 3
         };
 
-        return roleHierarchy[this.currentUser.role] >= roleHierarchy[requiredRole];
+        const currentRole = this.currentUser.role.toLowerCase();
+        const reqRole = requiredRole.toLowerCase() === 'principal' ? 'admin' : requiredRole.toLowerCase();
+
+        return roleHierarchy[currentRole] >= roleHierarchy[reqRole];
+    }
+
+    // School Management
+    getSchools() {
+        const schools = localStorage.getItem('schools');
+        return schools ? JSON.parse(schools) : [
+            { id: 'abc-school', name: 'Green Valley High', code: 'GVH' },
+            { id: 'xyz-academy', name: 'Tech Academy', code: 'TCA' }
+        ];
+    }
+
+    getSchoolById(id) {
+        return this.getSchools().find(s => s.id === id);
+    }
+
+    addSchool(name, code) {
+        const schools = this.getSchools();
+        const newSchool = {
+            id: 'school-' + Date.now(),
+            name,
+            code: code || name.substring(0, 3).toUpperCase()
+        };
+        schools.push(newSchool);
+        localStorage.setItem('schools', JSON.stringify(schools));
+        return newSchool;
     }
 
     // Logout
     logout() {
         this.currentUser = null;
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
         localStorage.removeItem('currentSession');
     }
 }

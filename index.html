@@ -1,11 +1,60 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
+    <title>Classroom</title>
+    <link rel="stylesheet" href="styles/main.css">
 </head>
+
 <body>
-    
+    <div id="app">
+        <div style="padding: 20px; text-align: center;">
+            <p>Loading...</p>
+        </div>
+    </div>
+
+    <!-- Services -->
+    <script src="services/authService.js"></script>
+    <script src="services/dataService.js"></script>
+
+    <!-- Utils -->
+    <script src="utils/router.js"></script>
+    <script src="utils/helpers.js"></script>
+
+    <!-- Components -->
+    <script src="components/header.js"></script>
+    <script src="components/sidebar.js"></script>
+
+    <!-- Pages -->
+    <script src="pages/schoolSelection.js"></script>
+    <script src="pages/auth.js"></script>
+    <script src="pages/principalDashboard.js"></script>
+    <script src="pages/teacherDashboard.js"></script>
+    <script src="pages/studentDashboard.js"></script>
+
+    <!-- Main App -->
+    <script src="script.js"></script>
+    <script>
+        // Fallback check
+        window.addEventListener('load', () => {
+            console.log('Window loaded');
+            setTimeout(() => {
+                const app = document.getElementById('app');
+                if (app && app.innerHTML.trim() === '<div style="padding: 20px; text-align: center;"><p>Loading...</p></div>') {
+                    console.error('Application did not initialize properly');
+                    app.innerHTML = `
+                        <div class="container" style="padding: 40px; text-align: center;">
+                            <h2>Application Failed to Load</h2>
+                            <p>Please check the browser console (F12) for errors.</p>
+                            <p>Make sure all JavaScript files are loading correctly.</p>
+                        </div>
+                    `;
+                }
+            }, 1000);
+        });
+    </script>
 </body>
+
 </html>

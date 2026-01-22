@@ -1,13 +1,28 @@
 // School Selection Page
 function renderSchoolSelection() {
-    const app = document.getElementById('app');
-    const schools = authService.getSchools();
-    
-    app.innerHTML = `
+    try {
+        const app = document.getElementById('app');
+        if (!app) {
+            console.error('App element not found in renderSchoolSelection');
+            return;
+        }
+
+        if (!authService) {
+            console.error('AuthService not available');
+            app.innerHTML = '<div class="container"><p>Error: Services not loaded</p></div>';
+            return;
+        }
+
+        const schools = authService.getSchools();
+
+        app.innerHTML = `
         <div class="container">
             <div class="school-selection-card">
                 <div class="logo-section">
-                    <h1>📚 Learning Management System</h1>
+                    <div style="display: flex; align-items: center; justify-content: center; margin-bottom: 24px;">
+                        <img src="assets/logo.png" alt="Google Classroom" style="width: 48px; height: 48px; margin-right: 16px;">
+                        <h1 style="color: #5f6368; font-size: 32px; font-weight: 400; margin: 0;">Classroom</h1>
+                    </div>
                     <p>Select your school to continue</p>
                 </div>
                 
@@ -28,22 +43,36 @@ function renderSchoolSelection() {
                     <span>OR</span>
                 </div>
 
-                <button class="btn-secondary" onclick="showAddSchoolForm()">
-                    + Add New School
-                </button>
-
-                <div id="addSchoolForm" class="add-school-form" style="display: none;">
-                    <h3>Add New School</h3>
-                    <input type="text" id="newSchoolName" placeholder="School Name" required>
-                    <input type="text" id="newSchoolCode" placeholder="School Code (e.g., XYZ)" required>
-                    <div class="form-actions">
-                        <button class="btn-primary" onclick="addNewSchool()">Add School</button>
-                        <button class="btn-secondary" onclick="hideAddSchoolForm()">Cancel</button>
+                <div class="add-school-form">
+                    <h3>Register Your School</h3>
+                    <p style="color: var(--text-secondary); margin-bottom: 20px;">Enter your school name or code to register</p>
+                    <div class="form-group">
+                        <label>School Name</label>
+                        <input type="text" id="newSchoolName" placeholder="Enter your school name" required>
                     </div>
+                    <div class="form-group">
+                        <label>School Code (Optional)</label>
+                        <input type="text" id="newSchoolCode" placeholder="e.g., XYZ (will be auto-generated if empty)">
+                    </div>
+                    <button class="btn-primary" onclick="addNewSchool()" style="width: 100%;">Register School</button>
                 </div>
             </div>
         </div>
     `;
+    } catch (error) {
+        console.error('Error rendering school selection:', error);
+        const app = document.getElementById('app');
+        if (app) {
+            app.innerHTML = `
+                <div class="container">
+                    <div style="padding: 40px; text-align: center;">
+                        <h2>Error Loading Page</h2>
+                        <p>${error.message}</p>
+                    </div>
+                </div>
+            `;
+        }
+    }
 }
 
 function selectSchool(schoolId) {
@@ -51,28 +80,31 @@ function selectSchool(schoolId) {
     router.navigate('/auth');
 }
 
-function showAddSchoolForm() {
-    document.getElementById('addSchoolForm').style.display = 'block';
-}
-
-function hideAddSchoolForm() {
-    document.getElementById('addSchoolForm').style.display = 'none';
-    document.getElementById('newSchoolName').value = '';
-    document.getElementById('newSchoolCode').value = '';
-}
-
 function addNewSchool() {
     const name = document.getElementById('newSchoolName').value.trim();
-    const code = document.getElementById('newSchoolCode').value.trim();
+    let code = document.getElementById('newSchoolCode').value.trim();
 
-    if (!name || !code) {
-        helpers.showNotification('Please fill in all fields', 'error');
+    if (!name) {
+        helpers.showNotification('Please enter your school name', 'error');
         return;
     }
 
+    // Auto-generate code if not provided
+    if (!code) {
+        code = name.substring(0, 3).toUpperCase().replace(/\s+/g, '');
+        if (code.length < 3) {
+            code = name.replace(/\s+/g, '').substring(0, 3).toUpperCase();
+        }
+    }
+
     const newSchool = authService.addSchool(name, code);
-    helpers.showNotification('School added successfully!', 'success');
-    hideAddSchoolForm();
-    renderSchoolSelection();
+    helpers.showNotification('School registered successfully!', 'success');
+    document.getElementById('newSchoolName').value = '';
+    document.getElementById('newSchoolCode').value = '';
+
+    // Auto-select the newly registered school
+    setTimeout(() => {
+        selectSchool(newSchool.id);
+    }, 500);
 }
 

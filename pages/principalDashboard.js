@@ -1,235 +1,246 @@
-// Principal Dashboard
-function renderPrincipalDashboard() {
-    if (!authService.isAuthenticated() || authService.getUserRole() !== 'Principal') {
-        router.navigate('/');
-        return;
-    }
 
-    const user = authService.getCurrentUser();
-    const school = authService.getSchoolById(user.schoolId);
-    const classes = dataService.getClasses(user.schoolId);
-    const allUsers = JSON.parse(localStorage.getItem('users') || '[]');
-    const schoolUsers = allUsers.filter(u => u.schoolId === user.schoolId);
-    
-    const teachers = schoolUsers.filter(u => u.role === 'Teacher').length;
-    const students = schoolUsers.filter(u => u.role === 'Student').length;
-
+async function renderPrincipalDashboard() {
     const app = document.getElementById('app');
+    const currentUser = authService.getCurrentUser();
+
+    // Ensure schoolId is correct
+    if (!currentUser.schoolId) currentUser.schoolId = 'abc-school';
+    const schoolId = currentUser.schoolId;
+
     app.innerHTML = `
-        ${renderHeader(user)}
+        ${renderHeader(currentUser)}
         <div class="dashboard-container">
-            ${renderSidebar('principal')}
-            <div class="dashboard-content">
-                <div class="dashboard-header">
-                    <h1>Principal Dashboard</h1>
-                    <p>Welcome, ${user.name} - ${school.name}</p>
+            ${await renderSidebar(authService.getUserRole())}
+            <main class="dashboard-content">
+                <div class="admin-view-content" id="admin-view-content">
+                    Loading content...
                 </div>
+            </main>
+        </div>
+        ${renderAdminModals()}
+    `;
 
-                <div class="stats-grid">
-                    <div class="stat-card">
-                        <div class="stat-icon">🏫</div>
-                        <div class="stat-info">
-                            <h3>${classes.length}</h3>
-                            <p>Total Classes</p>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon">👨‍🏫</div>
-                        <div class="stat-info">
-                            <h3>${teachers}</h3>
-                            <p>Teachers</p>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon">👨‍🎓</div>
-                        <div class="stat-info">
-                            <h3>${students}</h3>
-                            <p>Students</p>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon">📚</div>
-                        <div class="stat-info">
-                            <h3>${dataService.getAssignments().filter(a => {
-                                const classData = dataService.getClassById(a.classId);
-                                return classData && classData.schoolId === user.schoolId;
-                            }).length}</h3>
-                            <p>Assignments</p>
-                        </div>
-                    </div>
-                </div>
+    // Render content separately to handle async
+    const mainContent = document.getElementById('admin-view-content');
+    mainContent.innerHTML = await renderActiveTabContent(currentUser, schoolId);
 
-                <div class="content-section">
-                    <div class="section-header">
-                        <h2>All Classes</h2>
-                        <button class="btn-primary" onclick="showCreateClassModal()">+ Create Class</button>
-                    </div>
-                    <div class="classes-grid">
-                        ${classes.map(cls => {
-                            const teacher = allUsers.find(u => u.id === cls.teacherId);
-                            const enrollments = dataService.getStudentsInClass(cls.id);
-                            return `
-                                <div class="class-card">
-                                    <div class="class-header">
-                                        <h3>${cls.name}</h3>
-                                        <span class="class-subject">${cls.subject}</span>
-                                    </div>
-                                    <p class="class-description">${cls.description || 'No description'}</p>
-                                    <div class="class-footer">
-                                        <span>👨‍🏫 ${teacher ? teacher.name : 'Unknown'}</span>
-                                        <span>👨‍🎓 ${enrollments.length} students</span>
-                                    </div>
-                                </div>
-                            `;
-                        }).join('') || '<p class="empty-state">No classes yet. Create one to get started!</p>'}
-                    </div>
-                </div>
+    // Setup event listeners for tabs
+    setupTabListeners();
+}
 
-                <div class="content-section">
-                    <div class="section-header">
-                        <h2>School Announcements</h2>
-                        <button class="btn-primary" onclick="showCreateAnnouncementModal()">+ Create Announcement</button>
-                    </div>
-                    <div class="announcements-list">
-                        ${dataService.getAnnouncements(user.schoolId).slice(0, 5).map(ann => `
-                            <div class="announcement-card">
-                                <h4>${ann.title}</h4>
-                                <p>${ann.content}</p>
-                                <span class="announcement-date">${helpers.formatDateTime(ann.createdAt)}</span>
-                            </div>
-                        `).join('') || '<p class="empty-state">No announcements yet.</p>'}
-                    </div>
-                </div>
-            </div>
+
+function switchAdminTab(tabId) {
+    window.activeAdminTab = tabId;
+    renderPrincipalDashboard();
+}
+
+async function renderActiveTabContent(user, schoolId) {
+    switch (window.activeAdminTab) {
+        case 'classes': return await renderClassManagement(schoolId);
+        case 'overview': return renderAdminOverview(schoolId);
+        case 'teachers': return await renderUserManagement('Teacher', schoolId);
+        case 'students': return await renderUserManagement('Student', schoolId);
+        case 'schedule': return await renderWeeklySchedule(schoolId);
+        case 'settings': return renderSchoolSettings(schoolId);
+        default: return await renderClassManagement(schoolId);
+    }
+}
+
+// --- Tab Views ---
+
+async function renderClassManagement(schoolId) {
+    const classes = await dataService.getClasses(schoolId);
+    const users = await authService.getAllUsers();
+    const teachers = users.filter(u => u.role === 'teacher');
+
+    return `
+        <div class="section-header-actions">
+            <h1>Class Management</h1>
+            <button class="btn-primary" onclick="showCreateClassModal()">
+                + Create Class
+            </button>
         </div>
 
-        ${renderCreateClassModal()}
-        ${renderCreateAnnouncementModal()}
+        <div class="classes-grid">
+            ${classes.map(cls => `
+                <div class="class-card">
+                    <div class="class-header" style="background-color: ${stringToColor(cls.name)};">
+                        <div class="class-header-content">
+                            <h3>${cls.name}</h3>
+                            <div class="class-subject">${cls.subject || ''}</div>
+                        </div>
+                    </div>
+                    <div class="class-card-body">
+                        <div class="teacher-reassign">
+                            <label>Teacher</label>
+                            <select onchange="reassignTeacher('${cls._id || cls.id}', this.value)">
+                                <option value="">— No Teacher —</option>
+                                ${teachers.map(t => `<option value="${t._id || t.id}" ${t._id === cls.teacher || t.id === cls.teacher ? 'selected' : ''}>${t.name}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div class="class-description">${cls.description || ''}</div>
+                    </div>
+                    <div class="class-card-footer">
+                        <span class="badge">Code: ${cls.classCode}</span>
+                        <button class="btn-icon delete" onclick="handleDeleteClass('${cls._id || cls.id}')" title="Delete Class">🗑️</button>
+                    </div>
+                </div>
+            `).join('')}
+        </div>
+        ${classes.length === 0 ? '<div class="empty-state">No classes found.</div>' : ''}
     `;
+}
+
+async function renderUserManagement(role, schoolId) {
+    const users = await authService.getAllUsers();
+    const filteredUsers = users.filter(u => u.role === role.toLowerCase());
+
+    return `
+        <div class="section-header-actions">
+            <h1>${role} Management</h1>
+            <button class="btn-primary" onclick="showAddUserModal('${role}')">
+                + Add ${role}
+            </button>
+        </div>
+
+        <div class="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${filteredUsers.map(u => `
+                        <tr>
+                            <td>${u.name}</td>
+                            <td>${u.email}</td>
+                            <td>
+                                <button class="btn-link delete" onclick="handleDeleteUser('${u._id || u.id}')">Remove</button>
+                            </td>
+                        </tr>
+                    `).join('')}
+                    ${filteredUsers.length === 0 ? `<tr><td colspan="3" class="text-center">No ${role.toLowerCase()}s found.</td></tr>` : ''}
+                </tbody>
+            </table>
+        </div>
+    `;
+}
+
+async function handleDeleteUser(userId) {
+    if (confirm('Are you sure you want to remove this profile?')) {
+        await authService.adminDeleteUser(userId);
+        renderPrincipalDashboard();
+    }
+}
+
+async function reassignTeacher(classId, newTeacherId) {
+    await dataService.updateClass(classId, { teacher: newTeacherId });
+    helpers.showNotification('Teacher reassigned successfully', 'success');
+}
+
+async function handleDeleteClass(classId) {
+    if (confirm('Are you sure you want to delete this class? This will also remove matches from the schedule.')) {
+        await dataService.deleteClass(classId);
+        renderPrincipalDashboard();
+    }
+}
+
+async function renderWeeklySchedule(schoolId) {
+    const classes = await dataService.getClasses(schoolId);
+    // Note: We need a classroomId for the schedule now in my backend implementation, 
+    // but the vanilla JS frontend seems to have a global school schedule.
+    // I'll use a dummy ID or handle it in dataService.
+    const schedule = await dataService.getSchedule('global-school-schedule');
+
+    return `
+        <div class="schedule-view">
+            <div class="section-header">
+                <h1>Weekly Schedule</h1>
+                <p>Assign classes to time slots</p>
+            </div>
+            
+            <div class="schedule-grid-container">
+                <table class="schedule-table">
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            ${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].map(day => `<th>${day}</th>`).join('')}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00'].map(slot => `
+                            <tr>
+                                <td class="time-slot">${slot}</td>
+                                ${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].map(day => {
+        const key = `${day}|${slot}`;
+        const assignedClassId = schedule.grid?.[key];
+        return `
+                                        <td class="drop-zone" data-slot="${key}">
+                                            <select onchange="assignToSchedule('global-school-schedule', '${key}', this.value)">
+                                                <option value="">— Empty —</option>
+                                                ${classes.map(c => `
+                                                    <option value="${c._id || c.id}" ${(c._id === assignedClassId || c.id === assignedClassId) ? 'selected' : ''}>
+                                                        ${c.name}
+                                                    </option>
+                                                `).join('')}
+                                            </select>
+                                        </td>
+                                    `;
+    }).join('')}
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    `;
+}
+
+async function assignToSchedule(classroomId, slotKey, assignedClassId) {
+    const schedule = await dataService.getSchedule(classroomId);
+    if (!schedule.grid) schedule.grid = {};
+
+    if (assignedClassId === "") {
+        delete schedule.grid[slotKey];
+    } else {
+        schedule.grid[slotKey] = assignedClassId;
+    }
+    await dataService.updateSchedule(classroomId, schedule);
+    helpers.showNotification('Schedule updated', 'success');
+}
+
+// Modal implementations for Add User and Create Class should be added here or in common components
+function showAddUserModal(role) {
+    const name = prompt(`Enter ${role} Name:`);
+    const email = prompt(`Enter ${role} Email:`);
+    const password = prompt(`Enter ${role} Password:`);
+    if (name && email && password) {
+        authService.adminCreateUser({ name, email, password, role: role.toLowerCase() })
+            .then(() => renderPrincipalDashboard())
+            .catch(err => alert(err.message));
+    }
 }
 
 function showCreateClassModal() {
-    document.getElementById('createClassModal').style.display = 'flex';
-}
-
-function hideCreateClassModal() {
-    document.getElementById('createClassModal').style.display = 'none';
-    document.getElementById('className').value = '';
-    document.getElementById('classSubject').value = '';
-    document.getElementById('classDescription').value = '';
-    document.getElementById('classTeacher').value = '';
-}
-
-function createClass() {
-    const user = authService.getCurrentUser();
-    const className = document.getElementById('className').value.trim();
-    const subject = document.getElementById('classSubject').value.trim();
-    const description = document.getElementById('classDescription').value.trim();
-    const teacherId = document.getElementById('classTeacher').value;
-
-    if (!className || !subject || !teacherId) {
-        helpers.showNotification('Please fill in all required fields', 'error');
-        return;
+    const name = prompt("Enter Class Name:");
+    const subject = prompt("Enter Subject:");
+    if (name) {
+        dataService.createClass(name, '', 'abc-school', subject, '')
+            .then(() => renderPrincipalDashboard())
+            .catch(err => alert(err.message));
     }
-
-    dataService.createClass(className, teacherId, user.schoolId, subject, description);
-    helpers.showNotification('Class created successfully!', 'success');
-    hideCreateClassModal();
-    renderPrincipalDashboard();
 }
 
-function renderCreateClassModal() {
-    const allUsers = JSON.parse(localStorage.getItem('users') || '[]');
-    const user = authService.getCurrentUser();
-    const teachers = allUsers.filter(u => u.role === 'Teacher' && u.schoolId === user.schoolId);
-
-    return `
-        <div id="createClassModal" class="modal" onclick="event.target.id === 'createClassModal' && hideCreateClassModal()">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h2>Create New Class</h2>
-                    <button class="close-btn" onclick="hideCreateClassModal()">&times;</button>
-                </div>
-                <div class="modal-body">
-                    <div class="form-group">
-                        <label>Class Name *</label>
-                        <input type="text" id="className" placeholder="e.g., Mathematics 101" required>
-                    </div>
-                    <div class="form-group">
-                        <label>Subject *</label>
-                        <input type="text" id="classSubject" placeholder="e.g., Mathematics" required>
-                    </div>
-                    <div class="form-group">
-                        <label>Teacher *</label>
-                        <select id="classTeacher" required>
-                            <option value="">Select Teacher</option>
-                            ${teachers.map(t => `<option value="${t.id}">${t.name} (${t.email})</option>`).join('')}
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Description</label>
-                        <textarea id="classDescription" placeholder="Class description..."></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn-secondary" onclick="hideCreateClassModal()">Cancel</button>
-                    <button class="btn-primary" onclick="createClass()">Create Class</button>
-                </div>
-            </div>
-        </div>
-    `;
-}
-
-function showCreateAnnouncementModal() {
-    document.getElementById('createAnnouncementModal').style.display = 'flex';
-}
-
-function hideCreateAnnouncementModal() {
-    document.getElementById('createAnnouncementModal').style.display = 'none';
-    document.getElementById('announcementTitle').value = '';
-    document.getElementById('announcementContent').value = '';
-}
-
-function createAnnouncement() {
-    const user = authService.getCurrentUser();
-    const title = document.getElementById('announcementTitle').value.trim();
-    const content = document.getElementById('announcementContent').value.trim();
-
-    if (!title || !content) {
-        helpers.showNotification('Please fill in all fields', 'error');
-        return;
+// Function to generate consistent colors
+function stringToColor(str) {
+    if (!str) return '#1a73e8';
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) {
+        hash = str.charCodeAt(i) + ((hash << 5) - hash);
     }
-
-    dataService.createAnnouncement(user.schoolId, null, title, content, user.id, user.role);
-    helpers.showNotification('Announcement created successfully!', 'success');
-    hideCreateAnnouncementModal();
-    renderPrincipalDashboard();
+    const c = (hash & 0x00FFFFFF).toString(16).toUpperCase();
+    return '#' + '00000'.substring(0, 6 - c.length) + c;
 }
-
-function renderCreateAnnouncementModal() {
-    return `
-        <div id="createAnnouncementModal" class="modal" onclick="event.target.id === 'createAnnouncementModal' && hideCreateAnnouncementModal()">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h2>Create Announcement</h2>
-                    <button class="close-btn" onclick="hideCreateAnnouncementModal()">&times;</button>
-                </div>
-                <div class="modal-body">
-                    <div class="form-group">
-                        <label>Title *</label>
-                        <input type="text" id="announcementTitle" placeholder="Announcement title" required>
-                    </div>
-                    <div class="form-group">
-                        <label>Content *</label>
-                        <textarea id="announcementContent" placeholder="Announcement content..." rows="5" required></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn-secondary" onclick="hideCreateAnnouncementModal()">Cancel</button>
-                    <button class="btn-primary" onclick="createAnnouncement()">Create</button>
-                </div>
-            </div>
-        </div>
-    `;
-}
-

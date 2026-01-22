@@ -3,14 +3,15 @@ class Router {
     constructor() {
         this.routes = {};
         this.currentRoute = null;
-        this.init();
+        this.initialized = false;
     }
 
     init() {
+        if (this.initialized) return;
+        this.initialized = true;
         window.addEventListener('popstate', () => {
             this.handleRoute();
         });
-        this.handleRoute();
     }
 
     register(path, handler) {
@@ -18,20 +19,37 @@ class Router {
     }
 
     navigate(path) {
-        window.history.pushState({}, '', path);
-        this.handleRoute();
+        try {
+            window.history.pushState({}, '', path);
+        } catch (e) {
+            console.warn('Navigation state update failed:', e);
+        }
+        this.handleRoute(path);
     }
 
-    handleRoute() {
-        const path = window.location.pathname || '/';
+    handleRoute(routePath) {
+        let path = routePath || window.location.pathname || '/';
+
+        // Handle index.html path for file protocol
+        if (path.includes('index.html')) {
+            path = '/';
+        }
+
+        // Normalize path (ensure it starts with /)
+        if (!path.startsWith('/')) {
+            path = '/' + path;
+        }
+
         const handler = this.routes[path];
-        
+
         if (handler) {
             this.currentRoute = path;
             handler();
-        } else {
-            // Default route
-            this.navigate('/');
+        } else if (Object.keys(this.routes).length > 0) {
+            // Only navigate to default if routes are registered and we're not already at root
+            if (path !== '/') {
+                this.navigate('/');
+            }
         }
     }
 

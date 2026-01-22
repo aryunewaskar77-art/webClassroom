@@ -1,342 +1,518 @@
 // Student Dashboard
-function renderStudentDashboard() {
+let activeStudentView = 'home'; // 'home', 'class-details', 'calendar', or 'todo'
+let activeClassId = null;
+let activeClassTab = 'stream'; // 'stream', 'classwork', 'grades'
+let todoFilter = 'assigned'; // 'assigned', 'missing', 'done'
+let todoClassFilter = 'all';
+
+async function renderStudentDashboard() {
     if (!authService.isAuthenticated() || authService.getUserRole() !== 'Student') {
         router.navigate('/');
         return;
     }
 
     const user = authService.getCurrentUser();
-    const school = authService.getSchoolById(user.schoolId);
-    const enrollments = dataService.getEnrolledClasses(user.id);
-    const enrolledClasses = enrollments.map(e => e.class).filter(Boolean);
-    
-    // Get all assignments from enrolled classes
-    const allAssignments = enrolledClasses.flatMap(cls => {
-        return dataService.getAssignments(cls.id).map(assignment => ({
-            ...assignment,
-            className: cls.name
-        }));
-    });
-
-    // Get pending assignments (not submitted yet)
-    const pendingAssignments = allAssignments.filter(assignment => {
-        const submission = assignment.submissions.find(s => s.studentId === user.id);
-        return !submission;
-    });
-
-    // Get submitted assignments
-    const submittedAssignments = allAssignments.filter(assignment => {
-        const submission = assignment.submissions.find(s => s.studentId === user.id);
-        return !!submission;
-    });
-
     const app = document.getElementById('app');
+
     app.innerHTML = `
         ${renderHeader(user)}
         <div class="dashboard-container">
-            ${renderSidebar('student')}
-            <div class="dashboard-content">
-                <div class="dashboard-header">
-                    <h1>Student Dashboard</h1>
-                    <p>Welcome, ${user.name} - ${school.name}</p>
-                </div>
+            ${await renderSidebar('Student')}
+            <main class="dashboard-content" id="student-content">
+                Loading content...
+            </main>
+        </div>
+        ${renderEnrollClassModal()}
+        ${renderSubmitAssignmentModal()}
+    `;
 
-                <div class="stats-grid">
-                    <div class="stat-card">
-                        <div class="stat-icon">📚</div>
-                        <div class="stat-info">
-                            <h3>${enrolledClasses.length}</h3>
-                            <p>My Classes</p>
+    const contentArea = document.getElementById('student-content');
+    contentArea.innerHTML = await renderActiveView(user);
+}
+
+async function renderActiveView(user) {
+    switch (activeStudentView) {
+        case 'home': return await renderStudentHome(user);
+        case 'class-details': return await renderStudentClassDetails(user, activeClassId);
+        case 'calendar': return await renderStudentCalendarView(user);
+        case 'todo': return await renderStudentTodoView(user);
+        default: return await renderStudentHome(user);
+    }
+}
+
+async function switchStudentView(view) {
+    activeStudentView = view;
+    await renderStudentDashboard();
+}
+window.switchStudentView = switchStudentView;
+window.switchStudentToClass = switchStudentToClass;
+window.switchStudentTab = switchStudentTab;
+window.goBackToHome = goBackToHome;
+window.getActiveStudentView = () => activeStudentView;
+
+async function renderStudentHome(user) {
+    const enrolledClasses = await dataService.getEnrolledClasses();
+
+    return `
+        <div class="dashboard-header">
+            <h1>Classes</h1>
+        </div>
+
+        <div class="content-section">
+            <div class="section-header">
+                <h2>Enrolled Classes</h2>
+                <button class="btn-primary" onclick="showEnrollClassModal()">+ Enroll in Class</button>
+            </div>
+            <div class="classes-grid">
+                ${enrolledClasses.map(cls => `
+                    <div class="class-card" onclick="switchStudentToClass('${cls._id}')">
+                        <div class="class-header" style="background: ${stringToColor(cls.name)}">
+                            <h3>${cls.name}</h3>
+                            <div class="class-subject">${cls.subject || ''}</div>
+                        </div>
+                        <div class="class-card-body">
+                            <p>${cls.description || 'No description'}</p>
+                            <div class="teacher-info">Teacher: ${cls.teacher?.name || 'Unknown'}</div>
                         </div>
                     </div>
-                    <div class="stat-card">
-                        <div class="stat-icon">📝</div>
-                        <div class="stat-info">
-                            <h3>${pendingAssignments.length}</h3>
-                            <p>Pending Assignments</p>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon">✅</div>
-                        <div class="stat-info">
-                            <h3>${submittedAssignments.length}</h3>
-                            <p>Submitted Assignments</p>
-                        </div>
-                    </div>
-                </div>
+                `).join('') || '<p class="empty-state">No classes enrolled. Click the button above to join a class.</p>'}
+            </div>
+        </div>
+    `;
+}
 
-                <div class="content-section">
-                    <div class="section-header">
-                        <h2>My Classes</h2>
-                        <button class="btn-primary" onclick="showEnrollClassModal()">+ Enroll in Class</button>
-                    </div>
-                    <div class="classes-grid">
-                        ${enrolledClasses.map(cls => {
-                            const classAssignments = allAssignments.filter(a => a.classId === cls.id);
-                            const allUsers = JSON.parse(localStorage.getItem('users') || '[]');
-                            const teacher = allUsers.find(u => u.id === cls.teacherId);
-                            return `
-                                <div class="class-card">
-                                    <div class="class-header">
-                                        <h3>${cls.name}</h3>
-                                        <span class="class-subject">${cls.subject}</span>
-                                    </div>
-                                    <p class="class-description">${cls.description || 'No description'}</p>
-                                    <div class="class-footer">
-                                        <span>👨‍🏫 ${teacher ? teacher.name : 'Unknown'}</span>
-                                        <span>📝 ${classAssignments.length} assignments</span>
-                                    </div>
-                                    <div class="class-actions">
-                                        <button class="btn-primary" onclick="viewClassAssignments('${cls.id}')">View Assignments</button>
-                                    </div>
-                                </div>
-                            `;
-                        }).join('') || '<p class="empty-state">You are not enrolled in any classes yet.</p>'}
-                    </div>
-                </div>
+async function renderStudentTodoView(user) {
+    const enrolledClasses = await dataService.getEnrolledClasses();
 
-                <div class="content-section">
-                    <div class="section-header">
-                        <h2>Pending Assignments</h2>
-                    </div>
-                    <div class="assignments-list">
-                        ${pendingAssignments.slice(0, 5).map(assignment => {
-                            const dueDate = new Date(assignment.dueDate);
-                            const isOverdue = dueDate < new Date();
-                            return `
-                                <div class="assignment-card ${isOverdue ? 'overdue' : ''}">
-                                    <div class="assignment-header">
-                                        <h4>${assignment.title}</h4>
-                                        <span class="assignment-class">${assignment.className}</span>
-                                    </div>
-                                    <p>${assignment.description}</p>
-                                    <div class="assignment-footer">
-                                        <span class="${isOverdue ? 'overdue-text' : ''}">Due: ${helpers.formatDate(assignment.dueDate)}</span>
-                                        <span>Points: ${assignment.points}</span>
-                                    </div>
-                                    <button class="btn-primary" onclick="showSubmitAssignmentModal('${assignment.id}')">Submit Assignment</button>
-                                </div>
-                            `;
-                        }).join('') || '<p class="empty-state">No pending assignments!</p>'}
-                    </div>
-                </div>
+    let allAssignments = [];
+    for (const cls of enrolledClasses) {
+        const assignments = await dataService.getAssignments(cls._id);
+        allAssignments = allAssignments.concat(assignments.map(a => ({ ...a, className: cls.name, classId: cls._id })));
+    }
 
-                <div class="content-section">
-                    <div class="section-header">
-                        <h2>Submitted Assignments</h2>
-                    </div>
-                    <div class="assignments-list">
-                        ${submittedAssignments.slice(0, 5).map(assignment => {
-                            const submission = assignment.submissions.find(s => s.studentId === user.id);
-                            return `
-                                <div class="assignment-card submitted">
-                                    <div class="assignment-header">
-                                        <h4>${assignment.title}</h4>
-                                        <span class="status-badge submitted">Submitted</span>
-                                    </div>
-                                    <p>${assignment.description}</p>
-                                    <div class="submission-details">
-                                        <p><strong>Your Submission:</strong> ${submission.submissionText}</p>
-                                        ${submission.grade !== null ? `
-                                            <div class="grade-section">
-                                                <p><strong>Grade:</strong> ${submission.grade} / ${assignment.points}</p>
-                                                ${submission.feedback ? `<p><strong>Feedback:</strong> ${submission.feedback}</p>` : ''}
-                                            </div>
-                                        ` : '<p class="pending-grade">Grading pending...</p>'}
-                                    </div>
-                                    <span class="submission-date">Submitted: ${helpers.formatDateTime(submission.submittedAt)}</span>
-                                </div>
-                            `;
-                        }).join('') || '<p class="empty-state">No submitted assignments yet.</p>'}
-                    </div>
-                </div>
+    if (todoClassFilter !== 'all') {
+        allAssignments = allAssignments.filter(a => a.classId === todoClassFilter);
+    }
+
+    const now = new Date();
+    let filtered = [];
+
+    if (todoFilter === 'assigned') {
+        filtered = allAssignments.filter(a => {
+            const submission = a.submissions?.find(s => (s.studentId || s.student) === user.id);
+            return !submission && new Date(a.dueDate) >= now;
+        });
+    } else if (todoFilter === 'missing') {
+        filtered = allAssignments.filter(a => {
+            const submission = a.submissions?.find(s => (s.studentId || s.student) === user.id);
+            return !submission && new Date(a.dueDate) < now;
+        });
+    } else if (todoFilter === 'done') {
+        filtered = allAssignments.filter(a => {
+            const submission = a.submissions?.find(s => (s.studentId || s.student) === user.id);
+            return !!submission;
+        });
+    }
+
+    return `
+        <div class="dashboard-header">
+            <h1>To-do</h1>
+        </div>
+
+        <div class="todo-filters-bar">
+            <div class="class-selector">
+                <select onchange="updateTodoClassFilter(this.value)">
+                    <option value="all" ${todoClassFilter === 'all' ? 'selected' : ''}>All classes</option>
+                    ${enrolledClasses.map(c => `<option value="${c._id}" ${todoClassFilter === c._id ? 'selected' : ''}>${c.name}</option>`).join('')}
+                </select>
+            </div>
+            <div class="todo-status-tabs">
+                <button class="tab-btn ${todoFilter === 'assigned' ? 'active' : ''}" onclick="updateTodoFilter('assigned')">Assigned</button>
+                <button class="tab-btn ${todoFilter === 'missing' ? 'active' : ''}" onclick="updateTodoFilter('missing')">Missing</button>
+                <button class="tab-btn ${todoFilter === 'done' ? 'active' : ''}" onclick="updateTodoFilter('done')">Done</button>
             </div>
         </div>
 
-        ${renderEnrollClassModal()}
-        ${renderSubmitAssignmentModal()}
-        ${renderClassAssignmentsModal()}
+        <div class="todo-list">
+            ${filtered.length > 0 ? filtered.map(a => {
+        const submission = a.submissions?.find(s => (s.studentId || s.student) === user.id);
+        return `
+                    <div class="todo-item" onclick="showSubmitAssignmentModal('${a._id}')">
+                        <div class="todo-item-info">
+                            <span class="todo-date">${helpers.formatDate(a.dueDate)}</span>
+                            <div class="todo-title-group">
+                                <span class="todo-title">${a.title}</span>
+                                <span class="todo-class">${a.className}</span>
+                            </div>
+                        </div>
+                        <div class="todo-status">
+                            ${submission ? '<span class="status-badge done">Turned in</span>' : (new Date(a.dueDate) < now ? '<span class="status-badge missing">Missing</span>' : '<span class="status-badge assigned">Assigned</span>')}
+                        </div>
+                    </div>
+                `;
+    }).join('') : `
+                <div class="empty-state-container">
+                    <img src="https://www.gstatic.com/classroom/empty_states_work_assigned.png" alt="Empty" style="width: 200px; margin-bottom: 20px;">
+                    <p>Nothing on your to-do list right now. Check back later for new assignments.</p>
+                </div>
+            `}
+        </div>
+    `;
+}
+
+async function updateTodoFilter(filter) {
+    todoFilter = filter;
+    await renderStudentDashboard();
+}
+window.updateTodoFilter = updateTodoFilter;
+
+async function updateTodoClassFilter(classId) {
+    todoClassFilter = classId;
+    await renderStudentDashboard();
+}
+window.updateTodoClassFilter = updateTodoClassFilter;
+
+async function renderStudentCalendarView(user) {
+    const enrolledClasses = await dataService.getEnrolledClasses();
+
+    let allAssignments = [];
+    for (const cls of enrolledClasses) {
+        const assignments = await dataService.getAssignments(cls._id);
+        allAssignments = allAssignments.concat(assignments);
+    }
+
+    const schedule = await dataService.getSchedule('global-school-schedule').catch(() => ({ days: [], timeSlots: [], grid: {} }));
+
+    return `
+        <div class="dashboard-header">
+            <h1>Calendar</h1>
+        </div>
+        <div class="content-section">
+            <div class="section-header">
+                <h2>Weekly Workload</h2>
+            </div>
+            ${renderWeeklyCalendar(allAssignments, user.id)}
+        </div>
+
+        <div class="content-section" style="margin-top: 40px;">
+            <div class="section-header">
+                <h2>Class Schedule</h2>
+                <p>Your weekly timetable</p>
+            </div>
+            <div class="schedule-grid-container">
+                <table class="schedule-table">
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            ${(schedule.days || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']).map(day => `<th>${day}</th>`).join('')}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${(schedule.timeSlots || ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00']).map(slot => `
+                            <tr>
+                                <td class="time-slot">${slot}</td>
+                                ${(schedule.days || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']).map(day => {
+        const key = `${day}|${slot}`;
+        const classId = schedule.grid?.[key];
+        const cls = enrolledClasses.find(c => c._id === classId);
+
+        return `
+                                        <td class="drop-zone">
+                                            ${cls ? `
+                                                <div class="calendar-event-pill" style="background: ${stringToColor(cls.name)}">
+                                                    <span class="event-title">${cls.name}</span>
+                                                    <span class="event-subject">${cls.subject || ''}</span>
+                                                </div>
+                                            ` : '<span class="empty-slot">—</span>'}
+                                        </td>
+                                    `;
+    }).join('')}
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    `;
+}
+
+function renderWeeklyCalendar(assignments, studentId) {
+    const today = new Date();
+    const startOfWeek = new Date(today.setDate(today.getDate() - today.getDay()));
+    const days = [];
+
+    for (let i = 0; i < 7; i++) {
+        const date = new Date(startOfWeek);
+        date.setDate(date.getDate() + i);
+        days.push(new Date(date));
+    }
+
+    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+    return `
+        <div class="weekly-calendar">
+            ${days.map((date, index) => {
+        const dateStr = date.toISOString().split('T')[0];
+        const dayAssignments = assignments.filter(a => a.dueDate.startsWith(dateStr));
+        const count = dayAssignments.length;
+
+        let workloadClass = 'workload-low';
+        if (count >= 4) workloadClass = 'workload-high';
+        else if (count >= 2) workloadClass = 'workload-medium';
+
+        return `
+                    <div class="calendar-day ${date.toDateString() === new Date().toDateString() ? 'today' : ''}">
+                        <div class="day-label">${dayNames[index]}</div>
+                        <div class="day-number">${date.getDate()}</div>
+                        ${count > 0 ? `<div class="workload-dot ${workloadClass}"></div>` : ''}
+                        ${dayAssignments.slice(0, 2).map(a => `
+                            <div class="calendar-event" title="${a.title}">${a.title}</div>
+                        `).join('')}
+                        ${count > 2 ? `<div class="calendar-event">+${count - 2} more</div>` : ''}
+                    </div>
+                `;
+    }).join('')}
+        </div>
+    `;
+}
+
+async function switchStudentToClass(classId) {
+    activeStudentView = 'class-details';
+    activeClassId = classId;
+    activeClassTab = 'stream';
+    await renderStudentDashboard();
+}
+
+async function switchStudentTab(tab) {
+    activeClassTab = tab;
+    await renderStudentDashboard();
+}
+
+async function goBackToHome() {
+    activeStudentView = 'home';
+    await renderStudentDashboard();
+}
+
+async function renderStudentClassDetails(user, classId) {
+    const cls = await dataService.getClassById(classId);
+    if (!cls) return '<p>Class not found</p>';
+
+    return `
+        <div class="class-detail-header">
+            <div style="display: flex; align-items: center; gap: 16px;">
+                <button class="btn-icon" onclick="goBackToHome()" title="Back to Home">⬅️</button>
+                <h1>${cls.name}</h1>
+            </div>
+        </div>
+
+        <div class="class-tabs">
+            <button class="class-tab-btn ${activeClassTab === 'stream' ? 'active' : ''}" onclick="switchStudentTab('stream')">Stream</button>
+            <button class="class-tab-btn ${activeClassTab === 'classwork' ? 'active' : ''}" onclick="switchStudentTab('classwork')">Classwork</button>
+            <button class="class-tab-btn ${activeClassTab === 'grades' ? 'active' : ''}" onclick="switchStudentTab('grades')">Grades</button>
+        </div>
+
+        <div class="tab-content">
+            ${await renderActiveStudentTabContent(user, classId)}
+        </div>
+    `;
+}
+
+async function renderActiveStudentTabContent(user, classId) {
+    switch (activeClassTab) {
+        case 'stream': return await renderClassStream(classId);
+        case 'classwork': return await renderClasswork(classId, user.id);
+        case 'grades': return await renderStudentGrades(classId, user.id);
+        default: return '';
+    }
+}
+
+async function renderClassStream(classId) {
+    const announcements = await dataService.getAnnouncements(null, classId);
+    return `
+        <div class="announcements-list">
+            ${announcements.map(a => `
+                <div class="announcement-card">
+                    <div class="announcement-header">
+                        <div class="user-avatar-sm" style="background: ${stringToColor(a.author?.name || 'User')}">${(a.author?.name || '?').charAt(0)}</div>
+                        <div class="announcement-meta">
+                            <strong>${a.author?.name || 'Teacher'}</strong>
+                            <span>${helpers.formatDate(a.createdAt)}</span>
+                        </div>
+                    </div>
+                    <div class="announcement-content">
+                        ${a.content}
+                    </div>
+                </div>
+            `).join('') || '<p class="empty-state">No announcements yet.</p>'}
+        </div>
+    `;
+}
+
+async function renderClasswork(classId, studentId) {
+    const assignments = await dataService.getAssignments(classId);
+    const materials = await dataService.getMaterials(classId);
+
+    return `
+        <div class="classwork-header-actions">
+            <button class="btn-outline" onclick="switchStudentView('todo')">
+                <span style="font-size: 18px; margin-right: 8px;">📋</span> View your work
+            </button>
+        </div>
+
+        <div class="classwork-container">
+            <div class="classwork-section">
+                <h3>Materials</h3>
+                ${materials.map(m => `
+                    <div class="classwork-item" onclick="helpers.showNotification('Topic: ${m.title}\\n\\n${m.content}', 'info')">
+                        <div class="classwork-icon material">📚</div>
+                        <div class="classwork-info">
+                            <div class="classwork-title">${m.title}</div>
+                            <div class="classwork-meta">Posted ${helpers.formatDate(m.createdAt)}</div>
+                        </div>
+                    </div>
+                `).join('') || '<p class="empty-state">No materials yet.</p>'}
+            </div>
+
+            <div class="classwork-section" style="margin-top: 24px;">
+                <h3>Assignments</h3>
+                ${assignments.map(a => {
+        const submission = a.submissions?.find(s => (s.studentId || s.student) === studentId);
+        return `
+                        <div class="classwork-item" onclick="showSubmitAssignmentModal('${a._id}')">
+                            <div class="classwork-icon assignment">📝</div>
+                            <div class="classwork-info">
+                                <div class="classwork-title">${a.title}</div>
+                                <div class="classwork-meta">Due ${helpers.formatDate(a.dueDate)} • ${a.points} points</div>
+                            </div>
+                            ${submission ? '<span class="status-badge submitted">Turned in</span>' : '<span class="status-badge pending">Assigned</span>'}
+                        </div>
+                    `;
+    }).join('') || '<p class="empty-state">No assignments yet.</p>'}
+            </div>
+        </div>
+    `;
+}
+
+async function renderStudentGrades(classId, studentId) {
+    const assignments = await dataService.getAssignments(classId);
+    return `
+        <div class="grades-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Assignment</th>
+                        <th>Status</th>
+                        <th>Grade</th>
+                        <th>Feedback</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${assignments.map(a => {
+        const submission = a.submissions?.find(s => (s.studentId || s.student) === studentId);
+        const isGraded = submission && submission.grade !== null;
+        return `
+                            <tr>
+                                <td>${a.title}</td>
+                                <td>${submission ? (isGraded ? '<span class="status-badge graded">Graded</span>' : '<span class="status-badge submitted">Submitted</span>') : '<span class="status-badge pending">Missing</span>'}</td>
+                                <td>${isGraded ? `${submission.grade} / ${a.points}` : '-'}</td>
+                                <td>${(submission && submission.feedback) || '-'}</td>
+                            </tr>
+                        `;
+    }).join('')}
+                </tbody>
+            </table>
+        </div>
     `;
 }
 
 function showEnrollClassModal() {
-    const user = authService.getCurrentUser();
-    const allClasses = dataService.getClasses(user.schoolId);
-    const enrollments = dataService.getEnrolledClasses(user.id);
-    const enrolledClassIds = enrollments.map(e => e.classId);
-    const availableClasses = allClasses.filter(c => !enrolledClassIds.includes(c.id));
-
     const modal = document.getElementById('enrollClassModal');
     const modalContent = modal.querySelector('.modal-content');
-    
-    if (availableClasses.length === 0) {
-        modalContent.innerHTML = `
-            <div class="modal-header">
-                <h2>Enroll in Class</h2>
-                <button class="close-btn" onclick="document.getElementById('enrollClassModal').style.display='none'">&times;</button>
+
+    modalContent.innerHTML = `
+        <div class="modal-header">
+            <h2>Enroll in Class</h2>
+            <button class="close-btn" onclick="document.getElementById('enrollClassModal').style.display='none'">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>Class Code</label>
+                <input type="text" id="enrollClassCode" placeholder="Ask your teacher for the class code, then enter it here.">
             </div>
-            <div class="modal-body">
-                <p class="empty-state">No available classes to enroll in.</p>
-            </div>
-        `;
-    } else {
-        modalContent.innerHTML = `
-            <div class="modal-header">
-                <h2>Enroll in Class</h2>
-                <button class="close-btn" onclick="document.getElementById('enrollClassModal').style.display='none'">&times;</button>
-            </div>
-            <div class="modal-body">
-                <div class="form-group">
-                    <label>Select Class</label>
-                    <select id="enrollClassSelect">
-                        <option value="">Select a class</option>
-                        ${availableClasses.map(c => `<option value="${c.id}">${c.name} - ${c.subject}</option>`).join('')}
-                    </select>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button class="btn-secondary" onclick="document.getElementById('enrollClassModal').style.display='none'">Cancel</button>
-                <button class="btn-primary" onclick="enrollInClass()">Enroll</button>
-            </div>
-        `;
-    }
+        </div>
+        <div class="modal-footer">
+            <button class="btn-secondary" onclick="document.getElementById('enrollClassModal').style.display='none'">Cancel</button>
+            <button class="btn-primary" onclick="enrollInClass()">Join</button>
+        </div>
+    `;
     modal.style.display = 'flex';
 }
 
-function enrollInClass() {
-    const classId = document.getElementById('enrollClassSelect').value;
-    const user = authService.getCurrentUser();
+async function enrollInClass() {
+    const classCode = document.getElementById('enrollClassCode').value.trim();
+    if (!classCode) return helpers.showNotification('Please enter a class code', 'error');
 
-    if (!classId) {
-        helpers.showNotification('Please select a class', 'error');
-        return;
-    }
-
-    const enrollment = dataService.enrollStudent(classId, user.id);
-    if (enrollment) {
-        helpers.showNotification('Successfully enrolled in class!', 'success');
+    try {
+        await dataService.enrollStudent(classCode);
+        helpers.showNotification('Successfully joined the class!', 'success');
         document.getElementById('enrollClassModal').style.display = 'none';
-        renderStudentDashboard();
-    } else {
-        helpers.showNotification('You are already enrolled in this class', 'error');
+        await renderStudentDashboard();
+    } catch (err) {
+        helpers.showNotification(err.message, 'error');
     }
 }
 
 function renderEnrollClassModal() {
-    return `
-        <div id="enrollClassModal" class="modal" onclick="event.target.id === 'enrollClassModal' && (this.style.display='none')">
-            <div class="modal-content"></div>
-        </div>
-    `;
+    return `<div id="enrollClassModal" class="modal"><div class="modal-content"></div></div>`;
 }
 
-function showSubmitAssignmentModal(assignmentId) {
-    const assignment = dataService.getAssignments().find(a => a.id === assignmentId);
+async function showSubmitAssignmentModal(assignmentId) {
+    const assignments = await dataService.getAssignments(); // Fetch all assignments to find by _id
+    const assignment = assignments.find(a => a._id === assignmentId);
     if (!assignment) return;
+    const user = authService.getCurrentUser();
+    const submission = assignment.submissions?.find(s => (s.studentId || s.student) === user.id);
 
     const modal = document.getElementById('submitAssignmentModal');
     const modalContent = modal.querySelector('.modal-content');
-    
+
     modalContent.innerHTML = `
         <div class="modal-header">
-            <h2>Submit Assignment: ${assignment.title}</h2>
+            <h2>${assignment.title}</h2>
             <button class="close-btn" onclick="document.getElementById('submitAssignmentModal').style.display='none'">&times;</button>
         </div>
         <div class="modal-body">
-            <div class="assignment-info">
-                <p><strong>Due Date:</strong> ${helpers.formatDate(assignment.dueDate)}</p>
-                <p><strong>Points:</strong> ${assignment.points}</p>
-                <p><strong>Description:</strong> ${assignment.description}</p>
-            </div>
+            <p>${assignment.description}</p>
             <div class="form-group">
-                <label>Your Submission *</label>
-                <textarea id="submissionText" placeholder="Enter your submission here..." rows="6" required></textarea>
+                <label>Your Work</label>
+                <textarea id="submissionText" rows="6" placeholder="Type your submission here...">${submission ? submission.content : ''}</textarea>
             </div>
         </div>
         <div class="modal-footer">
-            <button class="btn-secondary" onclick="document.getElementById('submitAssignmentModal').style.display='none'">Cancel</button>
-            <button class="btn-primary" onclick="submitAssignment('${assignmentId}')">Submit</button>
+            <button class="btn-primary" onclick="submitWork('${assignmentId}')">${submission ? 'Resubmit' : 'Turn in'}</button>
         </div>
     `;
     modal.style.display = 'flex';
 }
 
-function submitAssignment(assignmentId) {
+async function submitWork(assignmentId) {
+    const text = document.getElementById('submissionText').value.trim();
+    if (!text) return helpers.showNotification('Please enter some text', 'error');
     const user = authService.getCurrentUser();
-    const submissionText = document.getElementById('submissionText').value.trim();
-
-    if (!submissionText) {
-        helpers.showNotification('Please enter your submission', 'error');
-        return;
-    }
-
-    dataService.submitAssignment(assignmentId, user.id, submissionText);
-    helpers.showNotification('Assignment submitted successfully!', 'success');
+    await dataService.submitAssignment(assignmentId, user.id, text);
+    helpers.showNotification('Assignment turned in!', 'success');
     document.getElementById('submitAssignmentModal').style.display = 'none';
-    renderStudentDashboard();
+    await renderStudentDashboard();
 }
 
 function renderSubmitAssignmentModal() {
-    return `
-        <div id="submitAssignmentModal" class="modal" onclick="event.target.id === 'submitAssignmentModal' && (this.style.display='none')">
-            <div class="modal-content"></div>
-        </div>
-    `;
+    return `<div id="submitAssignmentModal" class="modal"><div class="modal-content"></div></div>`;
 }
 
-function viewClassAssignments(classId) {
-    const cls = dataService.getClassById(classId);
-    const assignments = dataService.getAssignments(classId);
-    const user = authService.getCurrentUser();
-
-    const modal = document.getElementById('classAssignmentsModal');
-    const modalContent = modal.querySelector('.modal-content');
-    
-    modalContent.innerHTML = `
-        <div class="modal-header">
-            <h2>${cls.name} - Assignments</h2>
-            <button class="close-btn" onclick="document.getElementById('classAssignmentsModal').style.display='none'">&times;</button>
-        </div>
-        <div class="modal-body">
-            <div class="assignments-list">
-                ${assignments.map(assignment => {
-                    const submission = assignment.submissions.find(s => s.studentId === user.id);
-                    return `
-                        <div class="assignment-item-detailed">
-                            <div class="assignment-item-header">
-                                <h4>${assignment.title}</h4>
-                                ${submission ? '<span class="status-badge submitted">Submitted</span>' : '<span class="status-badge pending">Pending</span>'}
-                            </div>
-                            <p>${assignment.description}</p>
-                            <div class="assignment-item-footer">
-                                <span>Due: ${helpers.formatDate(assignment.dueDate)}</span>
-                                <span>Points: ${assignment.points}</span>
-                            </div>
-                            ${!submission ? `
-                                <button class="btn-primary" onclick="document.getElementById('classAssignmentsModal').style.display='none'; showSubmitAssignmentModal('${assignment.id}')">Submit</button>
-                            ` : `
-                                <div class="submission-info">
-                                    <p>Submitted: ${helpers.formatDateTime(submission.submittedAt)}</p>
-                                    ${submission.grade !== null ? `
-                                        <p><strong>Grade:</strong> ${submission.grade} / ${assignment.points}</p>
-                                        ${submission.feedback ? `<p><strong>Feedback:</strong> ${submission.feedback}</p>` : ''}
-                                    ` : '<p>Grading pending...</p>'}
-                                </div>
-                            `}
-                        </div>
-                    `;
-                }).join('') || '<p class="empty-state">No assignments in this class yet.</p>'}
-            </div>
-        </div>
-    `;
-    modal.style.display = 'flex';
-}
-
-function renderClassAssignmentsModal() {
-    return `
-        <div id="classAssignmentsModal" class="modal" onclick="event.target.id === 'classAssignmentsModal' && (this.style.display='none')">
-            <div class="modal-content"></div>
-        </div>
-    `;
+function stringToColor(str) {
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
+    const c = (hash & 0x00FFFFFF).toString(16).toUpperCase();
+    return '#' + '00000'.substring(0, 6 - c.length) + c;
 }
 
